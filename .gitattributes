@@ -1,1 +1,15 @@
-* text=auto eol=lf
+# Auto-detect text files; keep CRLF on Windows-native files
+*               text=auto
+*.bat          text eol=crlf
+*.cmd          text eol=crlf
+*.ps1          text eol=crlf
+*.manifest     text eol=crlf
+*.py           text eol=lf
+*.md           text eol=lf
+*.spec         text eol=lf
+*.txt          text eol=lf
+*.xlsx        binary
+*.jpg         binary
+*.png         binary
+*.ico         binary
+*.exe         binary
