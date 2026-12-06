@@ -3,26 +3,20 @@ from tkinter import ttk, filedialog, messagebox
 from openpyxl import load_workbook, Workbook
 import os
 import sys
+import uuid
 
-# 让 PyInstaller --add-data 把 assets 目录挂到 sys._MEIPASS
+# 让 PyInstaller --add-data 把资源挂到 sys._MEIPASS（单文件模式）
 def resource_path(rel):
     base = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, rel)
-
-# 体积优化：只在需要时才 import PIL 子模块，启动时删掉用不到的
-# （PyInstaller 的 PIL hook 会把全部子模块打进来，ImageTk 只需要 Image 和 ImageTk）
-try:
-    from PIL import Image as _PIL_Image, ImageTk as _PIL_ImageTk
-except ImportError:
-    _PIL_Image = _PIL_ImageTk = None
 
 
 class Excel2VCFConverter:
     def __init__(self, root):
         self.root = root
         self.root.title('Phone Hero · Excel → VCF')
-        self.root.geometry('960x720')
-        self.root.minsize(960, 600)
+        self.root.geometry('960x720')  # 初始占位，__init__ 末尾按内容实际尺寸自适应
+        self.root.minsize(720, 480)
         self.root.configure(bg='#ffffff')
 
         # 全局白底
@@ -50,9 +44,8 @@ class Excel2VCFConverter:
         style.map('Icon.TButton', background=[('active', '#e2e8f0')])
         style.configure('TEntry', fieldbackground='#f8fafc', borderwidth=1, relief='flat', padding=6)
 
-        # 根 grid：左工具区 + 右图区
-        self.root.columnconfigure(0, weight=3)
-        self.root.columnconfigure(1, weight=1, minsize=240)
+        # 根 grid：单列工具区
+        self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
 
         self.left = ttk.Frame(self.root)
@@ -145,15 +138,26 @@ class Excel2VCFConverter:
         self.update_lbl = ttk.Label(bottom, text='✏️ 更新少量联系人：在手机上直接编辑就好；批量更新比较麻烦，先用本工具全量重新导入后再手动改', style='Hint.TLabel')
         self.update_lbl.grid(row=1, column=0, columnspan=3, sticky=tk.W, pady=(4, 0))
 
-        # === 右侧彩蛋区（默认关闭，点 🎁 才打开） ===
-        self.right = ttk.Frame(self.root)
-        self.right_visible = False
-        self.egg_btn = ttk.Button(self.left, text='🎁 彩蛋', command=self.toggle_egg, style='Ghost.TButton')
-        self.egg_btn.grid(row=6, column=0, sticky=tk.E, pady=(8, 0))
+        self._custom_counter = 0  # 自定义字段单调递增计数，避免删字段后 key 碰撞
 
-        self._hero_pil = None
-        self._hero_tk = None
-        self._hero_loaded = False
+        self._fit_window_to_content()
+
+    def _fit_window_to_content(self):
+        """按内容实际请求尺寸开窗：内容多宽多高就开多大（屏幕放不下时贴边），
+        避免固定 960x720 在高分屏/长文案下显示不全、每次都要手动拉窗口。"""
+        self.root.update_idletasks()
+        req_w = self.root.winfo_reqwidth()
+        req_h = self.root.winfo_reqheight()
+        sw = self.root.winfo_screenwidth()
+        sh = self.root.winfo_screenheight()
+        # 屏幕可用空间扣掉任务栏/边框余量
+        max_w = max(sw - 80, 640)
+        max_h = max(sh - 120, 420)
+        w = min(max(req_w + 4, 720), max_w)
+        h = min(max(req_h + 4, 480), max_h)
+        self.root.geometry(f'{w}x{h}')
+        # 最小尺寸 = 内容请求尺寸（屏幕装得下的部分），保证缩回去也不裁内容
+        self.root.minsize(min(req_w, max_w), min(req_h, max_h))
 
     def _render_field_rows(self):
         """根据 self.field_order 把所有字段渲染到 map_card 上，整齐排版 2 列。"""
@@ -187,75 +191,9 @@ class Excel2VCFConverter:
             if not info['required']:
                 ttk.Button(field_frame, text='×', width=2, command=lambda f=field: self.delete_field(f), style='Icon.TButton').grid(row=0, column=2, padx=(6, 0))
 
-    def _load_hero_image(self):
-        """延迟加载：第一次 toggle_egg 时才真正读图。"""
-        if self._hero_loaded or _PIL_Image is None:
-            return
-        path = resource_path('assets/phone-hero.jpg')
-        if not os.path.exists(path):
-            path = resource_path('phone-hero.jpg')
-        if not os.path.exists(path):
-            return
-        try:
-            self._hero_pil = _PIL_Image.open(path).convert('RGB')
-            self._hero_loaded = True
-        except Exception as e:
-            print('hero load error:', e, file=sys.stderr)
-            self._hero_pil = None
-
-    def _draw_hero(self):
-        if not self._hero_pil or _PIL_Image is None:
-            return
-        cw = self.hero_canvas.winfo_width()
-        ch = self.hero_canvas.winfo_height()
-        if cw < 20 or ch < 20:
-            return
-        img_w, img_h = self._hero_pil.size
-        scale = min(cw / img_w, ch / img_h)
-        tw = max(1, int(img_w * scale))
-        th = max(1, int(img_h * scale))
-        resized = self._hero_pil.resize((tw, th), _PIL_Image.LANCZOS)
-        self._hero_tk = _PIL_ImageTk.PhotoImage(resized)
-        self.hero_canvas.delete('all')
-        self.hero_canvas.create_image(cw // 2, ch // 2, image=self._hero_tk, anchor='center')
-
-    def toggle_egg(self):
-        """点击 🎁 切换彩蛋显示/隐藏。"""
-        if self.right_visible:
-            # 关闭：销毁右栏，恢复工具区占满
-            self.right.destroy()
-            self.root.columnconfigure(1, weight=0, minsize=0)
-            self.right_visible = False
-            self.egg_btn.configure(text='🎁 彩蛋')
-        else:
-            # 打开：建右栏，画图
-            self._load_hero_image()
-            self.root.columnconfigure(1, weight=1, minsize=240)
-            self.right = ttk.Frame(self.root)
-            self.right.grid(row=0, column=1, sticky=(tk.N, tk.S, tk.E, tk.W), padx=(0, 20), pady=20)
-            self.right.columnconfigure(0, weight=1)
-            self.right.rowconfigure(1, weight=1)
-            ttk.Button(self.right, text='✕  收起', command=self.toggle_egg, style='Icon.TButton').grid(row=0, column=0, sticky=tk.E, pady=(0, 6))
-            self.hero_canvas = tk.Canvas(self.right, bg='#f8fafc', highlightthickness=1, highlightbackground='#e2e8f0')
-            self.hero_canvas.grid(row=1, column=0, sticky=(tk.N, tk.S, tk.E, tk.W))
-            self.hero_canvas.bind('<Configure>', lambda e: self._draw_hero())
-            self.root.after(150, self._draw_hero)
-            self.right_visible = True
-            self.egg_btn.configure(text='🎁 收起')
-        self.right.columnconfigure(0, weight=1)
-        self.right.rowconfigure(1, weight=1)
-        self.close_btn = ttk.Button(self.right, text='✕  收起图', command=self.hide_hero, style='Icon.TButton')
-        self.close_btn.grid(row=0, column=0, sticky=tk.E, pady=(0, 6))
-        self.hero_canvas = tk.Canvas(self.right, bg='#f8fafc', highlightthickness=1, highlightbackground='#e2e8f0')
-        self.hero_canvas.grid(row=1, column=0, sticky=(tk.N, tk.S, tk.E, tk.W))
-        self.hero_canvas.bind('<Configure>', lambda e: self._draw_hero())
-        self._draw_hero()
-        # 复原左栏
-        self.root.columnconfigure(1, weight=1, minsize=240)
-        self.left.grid_configure(padx=20)
-
     def select_excel(self):
-        filename = filedialog.askopenfilename(filetypes=[("Excel files", "*.xlsx;*.xls")])
+        # openpyxl 只认 .xlsx；不再谎报支持老 .xls 格式
+        filename = filedialog.askopenfilename(filetypes=[("Excel files", "*.xlsx")])
         if filename:
             self.excel_path.set(filename)
 
@@ -286,87 +224,122 @@ class Excel2VCFConverter:
                 return None
         return None
 
+    @staticmethod
+    def esc(value):
+        """按 RFC 6350 转义 vCard 文本值：反斜杠、分号、逗号先行，换行写为 \n 字面量。"""
+        s = str(value)
+        s = s.replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,')
+        s = s.replace('\r\n', '\\n').replace('\r', '\\n').replace('\n', '\\n')
+        return s.strip()
+
+    @staticmethod
+    def fold(line, limit=75):
+        """RFC 2426：每行最多 75 字节，续行以空格开头；不切断 UTF-8 多字节字符。"""
+        parts = []
+        cur = ''
+        cur_len = 0
+        for ch in line:
+            blen = len(ch.encode('utf-8'))
+            if cur and cur_len + blen > limit:
+                parts.append(cur)
+                cur = ' ' + ch
+                cur_len = 1 + blen
+            else:
+                cur += ch
+                cur_len += blen
+        parts.append(cur)
+        return parts
+
     def convert(self):
         if not self.excel_path.get():
             messagebox.showerror('提示', '请先选择 Excel 文件')
             return
         try:
-            wb = load_workbook(self.excel_path.get())
-            ws = wb.active
-            headers = [cell.value for cell in ws[1]]
+            wb = load_workbook(self.excel_path.get(), read_only=True)
+            try:
+                ws = wb.active
+                headers = [cell.value for cell in ws[1]]
 
-            field_indices = {}
-            for field, var in self.mapping_vars.items():
-                col = var.get()
-                if col in headers:
-                    field_indices[field] = headers.index(col)
-                elif self.mappings[field]['required']:
-                    messagebox.showerror('错误', f'找不到必填列 "{col}"')
-                    return
+                field_indices = {}
+                for field, var in self.mapping_vars.items():
+                    col = var.get()
+                    if col in headers:
+                        field_indices[field] = headers.index(col)
+                    elif self.mappings[field]['required']:
+                        messagebox.showerror('错误', f'找不到必填列 "{col}"')
+                        return
 
-            col_label = {idx: self.mappings[f]['label'] for f, idx in field_indices.items()}
-            vcf = []
-            for row in ws.iter_rows(min_row=2):
-                if not any(cell.value for cell in row):
-                    continue
-                vcf.append('BEGIN:VCARD')
-                vcf.append('VERSION:3.0')
-                vcf.append('CATEGORIES:Phone Hero导入')
-                handled = set()
-
-                i = field_indices.get('name')
-                if i is not None:
-                    name = row[i].value or ''
-                    vcf.append(f'FN:{name}')
-                    vcf.append(f'N:{name};;;')
-                    handled.add(i)
-
-                for f in ['student_phone', 'parent_phone', 'class', 'title', 'dorm', 'birthday']:
-                    i = field_indices.get(f)
-                    if i is None:
+                from datetime import datetime, timezone
+                rev = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+                col_label = {idx: self.mappings[f]['label'] for f, idx in field_indices.items()}
+                vcf = []
+                for row in ws.iter_rows(min_row=2):
+                    if not any(cell.value for cell in row):
                         continue
-                    val = row[i].value
-                    if not val:
+                    vcf.append('BEGIN:VCARD')
+                    vcf.append('VERSION:3.0')
+                    vcf.append(f'UID:{uuid.uuid4().hex}')
+                    vcf.append(f'REV:{rev}')
+                    vcf.append('CATEGORIES:Phone Hero导入')
+                    handled = set()
+
+                    i = field_indices.get('name')
+                    if i is not None:
+                        name = row[i].value or ''
+                        vcf.append(f'FN:{self.esc(name)}')
+                        vcf.append(f'N:{self.esc(name)};;;')
                         handled.add(i)
-                        continue
-                    if f in ('student_phone', 'parent_phone'):
-                        pt = self.mappings[f].get('phone_type', 'CELL')
-                        vcf.append(f'TEL;TYPE={pt}:{val}')
-                        handled.add(i)
-                    elif f == 'class':
-                        vcf.append(f'ORG:{val}')
-                        handled.add(i)
-                    elif f == 'title':
-                        vcf.append(f'TITLE:{val}')
-                        handled.add(i)
-                    elif f == 'dorm':
-                        # 宿舍作为 ADR 街道段；ADR 其它位置留空
-                        vcf.append(f'ADR;TYPE=HOME:;;{val};;;;')
-                        handled.add(i)
-                    elif f == 'birthday':
-                        b = self.normalize_birthday(val)
-                        if b:
-                            vcf.append(f'BDAY:{b}')
+
+                    for f in ['student_phone', 'parent_phone', 'class', 'title', 'dorm', 'birthday']:
+                        i = field_indices.get(f)
+                        if i is None:
+                            continue
+                        val = row[i].value
+                        if not val:
                             handled.add(i)
-                        else:
-                            col_label[i] = self.mappings[f]['label']
+                            continue
+                        if f in ('student_phone', 'parent_phone'):
+                            pt = self.mappings[f].get('phone_type', 'CELL')
+                            vcf.append(f'TEL;TYPE={pt}:{self.esc(val)}')
+                            handled.add(i)
+                        elif f == 'class':
+                            vcf.append(f'ORG:{self.esc(val)}')
+                            handled.add(i)
+                        elif f == 'title':
+                            vcf.append(f'TITLE:{self.esc(val)}')
+                            handled.add(i)
+                        elif f == 'dorm':
+                            # 宿舍作为 ADR 街道段；ADR 其它位置留空
+                            vcf.append(f'ADR;TYPE=HOME:;;{self.esc(val)};;;;')
+                            handled.add(i)
+                        elif f == 'birthday':
+                            b = self.normalize_birthday(val)
+                            if b:
+                                vcf.append(f'BDAY:{b}')
+                                handled.add(i)
+                            else:
+                                col_label[i] = self.mappings[f]['label']
 
-                # 备注：直接收集未映射字段；不再写批次号（实测不可行）
-                notes = []
-                for i, cell in enumerate(row):
-                    if i in handled or i >= len(headers):
-                        continue
-                    if cell.value:
-                        label = col_label.get(i, headers[i])
-                        notes.append(f'{label}: {cell.value}')
-                if notes:
-                    vcf.append(f'NOTE:{"; ".join(notes)}')
+                    # 备注：直接收集未映射字段；不再写批次号（实测不可行）
+                    notes = []
+                    for i, cell in enumerate(row):
+                        if i in handled or i >= len(headers):
+                            continue
+                        if cell.value:
+                            label = col_label.get(i, headers[i])
+                            notes.append(f'{self.esc(label)}: {self.esc(cell.value)}')
+                    if notes:
+                        vcf.append(f'NOTE:{"; ".join(notes)}')
 
-                vcf.append('END:VCARD')
+                    vcf.append('END:VCARD')
 
-            out = os.path.splitext(self.excel_path.get())[0] + '.vcf'
-            with open(out, 'w', encoding='utf-8') as f:
-                f.write('\n'.join(vcf))
+                out = os.path.splitext(self.excel_path.get())[0] + '.vcf'
+                # RFC 2426：CRLF 行尾 + 75 字节折行
+                folded = [l for line in vcf for l in self.fold(line)]
+                with open(out, 'w', encoding='utf-8', newline='') as f:
+                    f.write('\r\n'.join(folded) + '\r\n')
+            finally:
+                wb.close()
             self.status_var.set(f'✓ 已生成 {out}')
             messagebox.showinfo('完成', f'已生成 {out}')
         except Exception as e:
@@ -415,8 +388,9 @@ class Excel2VCFConverter:
             if not fname.get() or not cname.get():
                 messagebox.showwarning('提示', '请填写字段名称和 Excel 列名', parent=dialog)
                 return
-            # 用稳定的递增 key，但同时维护 field_order 来真正决定排版
-            key = f'custom_{len([k for k in self.mappings if k.startswith("custom_")]) + 1}'
+            # 单调递增 key：删字段后不会与既有 custom_N 碰撞（field_order 决定排版）
+            self._custom_counter += 1
+            key = f'custom_{self._custom_counter}'
             self.mappings[key] = {
                 'label': fname.get(),
                 'required': False,
@@ -456,5 +430,9 @@ class Excel2VCFConverter:
 
 if __name__ == '__main__':
     root = tk.Tk()
+    try:
+        root.iconbitmap(resource_path('icon.ico'))
+    except tk.TclError:
+        pass  # 图标缺失不影响使用
     app = Excel2VCFConverter(root)
     root.mainloop()

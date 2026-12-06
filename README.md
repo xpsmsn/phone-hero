@@ -54,8 +54,10 @@ Phone Hero 把这件事压到 **10 秒以内**：
 - **8 个标准字段**：姓名、学号、班级、职务、宿舍、学生电话、家长电话、生日
 - **自定义字段**：可加任意列，自动归入备注
 - **生日智能识别**：`2008/3/15` 完整日期 / `3/15` 只知月日 / 异常输入自动落回备注不丢失
-- **单文件 17.47 MB**：双击即用，不依赖 Python、VC runtime、.NET
+- **单文件 exe**：双击即用，不依赖 Python、VC runtime、.NET
 - **跨平台兼容**：vCard 3.0 标准输出，华为 / 小米 / 三星 / iOS 均能正常导入
+- **RFC 合规**：特殊字符转义（`,` `;` `\` 换行）、75 字节折行、CRLF 行尾、每卡唯一 UID/REV
+- **窗口自适应**：启动时按内容实际尺寸与屏幕工作区自动计算窗口大小，不用手动拉长宽
 
 ## 不能做的事（提前说清）
 
@@ -69,7 +71,7 @@ Phone Hero 把这件事压到 **10 秒以内**：
 
 ### 1. 下载
 
-[点此下载 Phone Hero V2.6](./dist/excel2vcf%20V2.6.exe)（17.47 MB，Windows 10/11）
+[点此下载 Phone Hero V2.7](./dist/excel2vcf%20V2.7.exe)（10.23 MB，Windows 10/11）
 
 双击即可运行，不需要安装任何东西。
 
@@ -123,14 +125,15 @@ Phone Hero 把这件事压到 **10 秒以内**：
 
 ## 开发说明
 
-- 源码：`excel2vcf.py`（Python 3 + Tkinter + openpyxl + Pillow）
-- 打包：PyInstaller + UPX，单文件 exe
-- 体积优化：剔除了 lxml（4MB）、精简 Pillow 子模块、不打包测试/unittest 等标准库
-- 体积：17.47 MB（含 Python 运行时、tkinter、Pillow、openpyxl）
+- 源码：`excel2vcf.py`（Python 3 + Tkinter + openpyxl，无其它第三方依赖）
+- 打包：PyInstaller + UPX，单文件 exe；整个 Pillow 依赖已移除（彩蛋功能已下线，不再内嵌任何图片资源）
+- 体积优化：剔除了 lxml（4MB）与 Pillow（约 3MB）、不打包测试/unittest 等标准库
+- manifest 带 PerMonitorV2 DPI 感知，高分屏不发虚
+- 变更历史：见 [CHANGELOG.md](./CHANGELOG.md)
 - License：MIT（个人作品，可以随意使用、修改、再分发）
 
 ---
 
 ## 反馈
 
-这个东西是给自己用的，做完发现身边不少同事也有这个需求。如果你也用得上，碰到 bug 或者想加新字段，开个 issue 或者直接联系作者。
+这个东西是给自己用的，做完发现身边不少同事也有这个需求。如果你也用得上，碰到 bug 或者想加新字段，到 [GitHub Issues](https://github.com/xpsmsn/phone-hero/issues) 开一个，或者直接联系作者。
